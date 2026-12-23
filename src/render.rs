@@ -281,10 +281,10 @@ fn mix(a: &mut Buf, b: &Buf, k: f32) {
 }
 
 fn blend_px(d: &mut [u8; 4], s: [u8; 4], op: u32, mode: Blend) {
-    let a = mul(s[3] as u32, op);
-    if a == 0 && op == 0 {
+    if op == 0 || s == [0; 4] {
         return;
     }
+    let a = mul(s[3] as u32, op);
     if mode == Blend::Normal {
         let inv = 255 - a;
         for i in 0..3 {
@@ -307,6 +307,37 @@ fn blend_px(d: &mut [u8; 4], s: [u8; 4], op: u32, mode: Blend) {
             Blend::Normal => src,
         };
         d[i] = (mul(r.min(255), a) + mul(dst, 255 - a)).min(255) as u8;
+    }
+}
+
+/// Two neighbouring pixels and how far between them to look, out of 256.
+struct Sample {
+    a: u32,
+    b: u32,
+    f: u32,
+}
+
+impl Sample {
+    fn new(at: f32, n: usize) -> Self {
+        let i = at.floor();
+        let clamp = |v: i32| v.clamp(0, n as i32 - 1) as u32;
+        Self { a: clamp(i as i32), b: clamp(i as i32 + 1), f: ((at - i) * 256.0) as u32 }
+    }
+}
+
+/// One output row of a scaled picture: blend two source rows into `tall`, then sample that.
+fn scale_row(src: &Buf, row: &Sample, cols: &[Sample], tall: &mut [u32], wide: &mut [u32]) {
+    let line = |y: u32| src.px[y as usize * src.w * 4..][..src.w * 4].as_chunks::<4>().0;
+    let ends = |s: Option<&Sample>| s.map_or((0, 0), |s| (s.a as usize, s.b as usize));
+    let ((a0, _), (a1, b1)) = (ends(cols.first()), ends(cols.last()));
+    // Mirrored layers run right to left.
+    let (lo, hi) = (a0.min(a1), a0.max(b1).max(a1) + 1);
+    let hi = (hi + 1).min(src.w);
+    for ((t, a), b) in tall[lo..hi].iter_mut().zip(&line(row.a)[lo..hi]).zip(&line(row.b)[lo..hi]) {
+        *t = lerp_px(u32::from_le_bytes(*a), u32::from_le_bytes(*b), row.f);
+    }
+    for (o, c) in wide.iter_mut().zip(cols) {
+        *o = lerp_px(tall[c.a as usize], tall[c.b as usize], c.f);
     }
 }
 
@@ -361,6 +392,53 @@ fn draw(src: &Buf, dst: &mut Buf, p: &Place) {
         return;
     }
     let (kx, ky) = (src.w as f32 / p.w, src.h as f32 / p.h);
+    if p.rot == 0.0 {
+        // Unrotated, so every row samples the same columns: work those out once.
+        let axis = |from: usize, to: usize, start: f32, size: f32, lo: f32, hi: f32, flip: bool, k: f32, n: usize| {
+            let one = |i: usize| {
+                let l = i as f32 + 0.5 - start;
+                let cover = ((l - lo).min(hi - l) + 0.5).clamp(0.0, 1.0);
+                (Sample::new((if flip { size - l } else { l }) * k - 0.5, n), cover)
+            };
+            (from..to).map(one).unzip::<_, _, Vec<_>, Vec<_>>()
+        };
+        let (cols, cover) = axis(bx0, bx1, x0, p.w, cl, cr, p.flip_h, kx, src.w);
+        let (rows, cover_y) = axis(by0, by1, y0, p.h, ct, cb, p.flip_v, ky, src.h);
+        let solid = src.opaque && op == 255 && p.blend == Blend::Normal;
+        // Columns the layer covers completely.
+        let full = cover.iter().position(|&c| c >= 1.0).map_or(0..0, |a| a..cover.iter().rposition(|&c| c >= 1.0).unwrap() + 1);
+        let row = dst.w * 4;
+        dst.px[by0 * row..by1 * row].par_chunks_mut(row).enumerate().with_min_len(8).for_each_init(
+            || (vec![0u32; src.w], vec![0u32; cols.len()]),
+            |(tall, wide), (i, d)| {
+                let cy = cover_y[i];
+                if cy <= 0.0 {
+                    return;
+                }
+                scale_row(src, &rows[i], &cols, tall, wide);
+                let d = &mut d.as_chunks_mut::<4>().0[bx0..bx1];
+                let edges = |d: &mut [[u8; 4]], r: std::ops::Range<usize>| {
+                    for x in r {
+                        let mut s = wide[x].to_le_bytes();
+                        if src.opaque {
+                            s[3] = 255;
+                        }
+                        blend_px(&mut d[x], s, (op as f32 * cover[x] * cy) as u32, p.blend);
+                    }
+                };
+                if solid && cy >= 1.0 {
+                    edges(d, 0..full.start);
+                    for (d, s) in d[full.clone()].iter_mut().zip(&wide[full.clone()]) {
+                        *d = (s | 0xff00_0000).to_le_bytes();
+                    }
+                    edges(d, full.end..wide.len());
+                } else {
+                    edges(d, 0..wide.len());
+                }
+            },
+        );
+        return;
+    }
     let (sw, sh) = (src.w as i32, src.h as i32);
     let pixels = src.px.as_chunks::<4>().0;
     let row = dst.w * 4;
@@ -435,9 +513,44 @@ fn backdrop(src: &Buf, dst: &mut Buf, opacity: f32) {
     draw(&small, dst, &place);
 }
 
+/// Average each 4 by 4 block into one pixel.
+fn quarter(b: &Buf) -> Buf {
+    let mut out = Buf::raw(b.w / 4, b.h / 4);
+    out.opaque = b.opaque;
+    out.px.par_chunks_mut(b.w / 4 * 4).enumerate().with_min_len(8).for_each(|(y, d)| {
+        let rows: [_; 4] = std::array::from_fn(|i| b.px[(y * 4 + i) * b.w * 4..][..b.w * 4].as_chunks::<16>().0);
+        for (x, d) in d.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let mut sum = [8u32; 4];
+            for r in rows {
+                for p in r[x].as_chunks::<4>().0 {
+                    (0..4).for_each(|c| sum[c] += p[c] as u32);
+                }
+            }
+            *d = sum.map(|s| (s >> 4) as u8);
+        }
+    });
+    out
+}
+
 /// Repeated box blur, close to a Gaussian and equally fast at any radius.
 pub fn box_blur(b: &mut Buf, radius: usize, passes: usize) {
     if radius == 0 {
+        return;
+    }
+    if radius >= 12 && b.w.min(b.h) >= 64 {
+        // A wide blur leaves no fine detail, so do it at a quarter of the size.
+        let mut small = quarter(b);
+        box_blur(&mut small, (radius + 2) / 4, passes);
+        let cols: Vec<_> = (0..b.w).map(|x| Sample::new((x as f32 + 0.5) / 4.0 - 0.5, small.w)).collect();
+        b.px.par_chunks_mut(b.w * 4).enumerate().with_min_len(8).for_each_init(
+            || (vec![0u32; small.w], vec![0u32; cols.len()]),
+            |(tall, wide), (y, d)| {
+                scale_row(&small, &Sample::new((y as f32 + 0.5) / 4.0 - 0.5, small.h), &cols, tall, wide);
+                for (d, s) in d.as_chunks_mut::<4>().0.iter_mut().zip(wide) {
+                    *d = s.to_le_bytes();
+                }
+            },
+        );
         return;
     }
     let (w, h) = (b.w, b.h);
@@ -824,5 +937,77 @@ mod tests {
             };
             draw(&s, &mut d, &p);
         }
+    }
+
+    /// The quick path for unrotated layers must agree with the general one.
+    #[test]
+    fn unrotated_layers_match_rotated_ones() {
+        let mut src = flat(64, 48, [0, 0, 0, 255]);
+        for (i, p) in src.px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *p = [(i % 64 * 4) as u8, (i / 64 * 5) as u8, ((i / 7) % 2 * 200) as u8, 255];
+        }
+        for (flip_h, flip_v, crop, opacity) in
+            [(false, false, [0.0; 4], 1.0), (true, false, [0.1, 0.2, 0.3, 0.05], 1.0), (true, true, [0.0, 0.0, 0.25, 0.0], 0.5)]
+        {
+            let draw_at = |rot| {
+                let mut c = flat(120, 100, [40, 90, 160, 255]);
+                let p = Place { cx: 63.3, cy: 47.8, w: 141.0, h: 83.0, rot, flip_h, flip_v, crop, opacity, blend: Blend::Normal };
+                draw(&src, &mut c, &p);
+                c
+            };
+            let (a, b) = (draw_at(0.0), draw_at(1e-7));
+            let far = a.px.iter().zip(&b.px).filter(|(a, b)| a.abs_diff(**b) > 4).count();
+            assert!(far < 20, "{far} values differ");
+        }
+    }
+
+    #[test]
+    fn wide_blur_keeps_brightness_and_place() {
+        let mut b = flat(203, 131, [0, 0, 0, 255]);
+        for y in 0..131 {
+            b.px[y * 203 * 4 + 100 * 4..(y + 1) * 203 * 4].fill(255);
+        }
+        box_blur(&mut b, 14, 3);
+        let at = |x: usize| b.px[(60 * 203 + x) * 4];
+        assert!(at(5) < 5 && at(198) > 250, "{} {}", at(5), at(198));
+        assert!((at(100) as i32 - 128).abs() < 12, "{}", at(100));
+    }
+
+    /// `cargo test --release bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench() {
+        let time = |name: &str, f: &mut dyn FnMut()| {
+            f();
+            let t = std::time::Instant::now();
+            (0..40).for_each(|_| f());
+            println!("{name:24} {:.2} ms", t.elapsed().as_secs_f64() * 25.0);
+        };
+        let place = |w: f32, h: f32, rot: f32| Place {
+            cx: 540.0,
+            cy: 960.0,
+            w,
+            h,
+            rot,
+            flip_h: false,
+            flip_v: false,
+            crop: [0.0; 4],
+            opacity: 1.0,
+            blend: Blend::Normal,
+        };
+        let (hd, fit) = (flat(1920, 1080, [90, 120, 30, 255]), flat(1080, 608, [90, 120, 30, 255]));
+        let mut text = flat(1080, 1920, [0; 4]);
+        text.px[..1080 * 300 * 4].fill(255);
+        let mut c = flat(1080, 1920, [0, 0, 0, 255]);
+        time("new canvas", &mut || drop(flat(1080, 1920, [0, 0, 0, 255])));
+        time("enlarge", &mut || draw(&hd, &mut c, &place(4600.0, 2600.0, 0.0)));
+        time("rotate", &mut || draw(&hd, &mut c, &place(4600.0, 2600.0, 0.1)));
+        time("copy", &mut || draw(&fit, &mut c, &place(1080.0, 608.0, 0.0)));
+        time("text", &mut || draw(&text, &mut c, &place(1080.0, 1920.0, 0.0)));
+        time("backdrop", &mut || backdrop(&fit, &mut c, 1.0));
+        let g = Grade { contrast: 18.0, saturation: 30.0, ..Default::default() };
+        time("grade", &mut || process(&mut c, &g, None, &Effects::default(), 1920.0));
+        let blur = Effects { blur: 40.0, ..Default::default() };
+        time("blur", &mut || process(&mut c, &Grade::default(), None, &blur, 1920.0));
     }
 }
