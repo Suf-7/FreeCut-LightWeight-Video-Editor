@@ -318,7 +318,8 @@ impl App {
                 self.adopt(p, Some(path.to_path_buf()));
                 self.cfg.used(path);
                 if missing > 0 {
-                    self.toast(format!("{missing} files are missing. Right-click them in Media to relink"), true);
+                    let what = if missing == 1 { "1 file is".into() } else { format!("{missing} files are") };
+                    self.toast(format!("{what} missing. Right-click in Media to relink"), true);
                 }
             }
             Err(e) => {

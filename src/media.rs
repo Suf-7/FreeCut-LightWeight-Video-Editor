@@ -404,7 +404,7 @@ fn worker(s: Arc<Shared>) {
             Job::Audio(m, _) => ("Reading sound from", m),
             Job::Proxy(m) => ("Making a proxy for", m),
         };
-        let name = m.name.clone();
+        let (name, path) = (m.name.clone(), m.path.clone());
         *s.label.lock().unwrap() = format!("{what} {name}");
         let result = match job {
             Job::Strip(m) => strip(&m).map(|v| {
@@ -422,7 +422,10 @@ fn worker(s: Arc<Shared>) {
                 s.store.lock().unwrap().proxies.insert(m.id, v);
             }),
         };
-        if let Err(e) = result {
+        // Missing files are already marked in the media panel and timeline.
+        if let Err(e) = result
+            && path.is_file()
+        {
             s.errors.lock().unwrap().push(format!("{name}: {e}"));
         }
         s.busy.fetch_sub(1, Ordering::Relaxed);
@@ -533,7 +536,7 @@ fn hdr_to_sdr(c: [f32; 3], hlg: bool) -> [f32; 3] {
     } else {
         c.map(|v| {
             let e = v.powf(1.0 / 78.84375);
-            ((e - 0.8359375).max(0.0) / (18.8515625 - 18.6875 * e)).powf(1.0 / 0.159_301_76) * 10000.0 / 203.0
+            ((e - 0.8359375).max(0.0) / (18.851_563 - 18.6875 * e)).powf(1.0 / 0.159_301_76) * 10000.0 / 203.0
         })
     };
     let [r, g, b] = light;

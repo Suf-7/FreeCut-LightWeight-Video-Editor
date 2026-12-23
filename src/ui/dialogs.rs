@@ -362,11 +362,14 @@ impl App {
         };
         ui.add_space(8.0);
         let secs = self.project.secs(s.to - s.from).max(0.0).round() as i64;
+        let missing = self.project.media.iter().any(|m| !self.lib.exists(m));
         let taken = s.path.is_file();
         let source = self.project.media.iter().any(|m| m.path == s.path);
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("{}:{:02} long", secs / 60, secs % 60)).color(WEAK));
-            if source {
+            if missing {
+                ui.label(RichText::new("Some files are missing and will be blank").color(DANGER));
+            } else if source {
                 ui.label(RichText::new("This would replace a file the project uses").color(DANGER));
             } else if taken {
                 ui.label(RichText::new("Replaces the existing file").color(ACCENT));

@@ -159,7 +159,9 @@ impl App {
                 painter.line_segment([corners[i], corners[(i + 1) % 4]], line);
             }
             // Keep the rotate handle reachable when a clip fills the canvas.
-            let knob = c + turn(vec2(0.0, -(half.y - 26.0).max(half.y * 0.5)), a);
+            // On a small one, such as a caption, it would cover the picture, so it goes above.
+            let up = if half.y < 52.0 { half.y + 20.0 } else { half.y - 26.0 };
+            let knob = c + turn(vec2(0.0, -up), a);
             painter.circle(knob, 6.0, PANEL, line);
             for p in corners {
                 painter.rect(Rect::from_center_size(p, vec2(9.0, 9.0)), 2.0, Color32::WHITE, line, StrokeKind::Inside);
