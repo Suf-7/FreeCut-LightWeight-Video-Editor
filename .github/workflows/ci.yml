@@ -32,13 +32,26 @@ jobs:
           copy target/release/freecut.exe FreeCut/FreeCut.exe
           copy README.md, LICENSE FreeCut/
           Compress-Archive FreeCut FreeCut-windows-x64.zip
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc /Qp installer\freecut.iss
+          if ($LASTEXITCODE) { exit 1 }
+          copy target\installer\FreeCut-Setup.exe .
+      - name: Install, run and uninstall
+        shell: pwsh
+        run: ./installer/test.ps1 ./FreeCut-Setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: FreeCut-windows-x64
-          path: FreeCut-windows-x64.zip
+          path: |
+            FreeCut-Setup.exe
+            FreeCut-windows-x64.zip
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME FreeCut-windows-x64.zip --title "FreeCut $env:GITHUB_REF_NAME" --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME FreeCut-Setup.exe FreeCut-windows-x64.zip --title "FreeCut $env:GITHUB_REF_NAME" --generate-notes
