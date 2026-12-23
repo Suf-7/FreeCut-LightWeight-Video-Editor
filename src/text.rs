@@ -43,6 +43,49 @@ pub fn counts(s: &TextStyle) -> (usize, usize) {
     (s.text.chars().filter(|c| !c.is_whitespace()).count(), s.text.split_whitespace().count())
 }
 
+fn layout(fs: &mut FontSystem, s: &TextStyle, width: f32, size: f32) -> (String, Buffer) {
+    let text = if s.uppercase { s.text.to_uppercase() } else { s.text.clone() };
+    let mut buf = Buffer::new(fs, Metrics::new(size, size * s.line_height.max(0.5)));
+    buf.set_wrap(Wrap::WordOrGlyph);
+    buf.set_size(Some((width * s.max_width).max(size)), None);
+    // Ask for a weight the family really has. "Arial Black", for one, only comes in 900, and a
+    // request for 400 would fall back to a different font.
+    let want = if s.bold { 700 } else { 400 };
+    let has = |f: &&cosmic_text::fontdb::FaceInfo| f.families.iter().any(|n| n.0 == s.font);
+    let weight = fs.db().faces().filter(has).map(|f| f.weight.0).min_by_key(|w| w.abs_diff(want)).unwrap_or(want);
+    let mut attrs = Attrs::new().family(Family::Name(&s.font)).weight(Weight(weight)).style(if s.italic {
+        Style::Italic
+    } else {
+        Style::Normal
+    });
+    if s.letter_spacing != 0.0 {
+        attrs = attrs.letter_spacing(s.letter_spacing / 100.0);
+    }
+    buf.set_text(&text, &attrs, Shaping::Advanced, None);
+    buf.shape_until_scroll(fs, false);
+    (text, buf)
+}
+
+/// Size of a text block in canvas pixels, for the handles on the preview.
+pub fn measure(s: &TextStyle, w: u32, h: u32) -> (f32, f32) {
+    type Last = Option<(TextStyle, u32, u32, (f32, f32))>;
+    static LAST: Mutex<Last> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if let Some((ls, lw, lh, size)) = &*last
+        && ls == s
+        && (*lw, *lh) == (w, h)
+    {
+        return *size;
+    }
+    let size = (s.size * w.min(h) as f32 / 1080.0).max(1.0);
+    let (_, buf) = layout(&mut fonts().lock().unwrap(), s, w as f32, size);
+    let bw = buf.layout_runs().map(|r| r.line_w).fold(0.0f32, f32::max);
+    let bh = buf.layout_runs().map(|r| r.line_top + r.line_height).fold(0.0f32, f32::max);
+    let out = (bw + size * 0.64, bh + size * 0.28);
+    *last = Some((s.clone(), w, h, out));
+    out
+}
+
 struct Glyph {
     path: Option<Path>,
     image: Option<(Pixmap, i32, i32)>,
@@ -86,19 +129,7 @@ impl TextEngine {
         let mut fs = fonts().lock().unwrap();
         let unit = w.min(h) as f32 / 1080.0 * level;
         let size = (s.size * unit).max(1.0);
-        let text = if s.uppercase { s.text.to_uppercase() } else { s.text.clone() };
-        let mut buf = Buffer::new(&mut fs, Metrics::new(size, size * s.line_height.max(0.5)));
-        buf.set_wrap(Wrap::WordOrGlyph);
-        buf.set_size(Some((w as f32 * level * s.max_width).max(size)), None);
-        let mut attrs = Attrs::new()
-            .family(Family::Name(&s.font))
-            .weight(if s.bold { Weight::BOLD } else { Weight::NORMAL })
-            .style(if s.italic { Style::Italic } else { Style::Normal });
-        if s.letter_spacing != 0.0 {
-            attrs = attrs.letter_spacing(s.letter_spacing / 100.0);
-        }
-        buf.set_text(&text, &attrs, Shaping::Advanced, None);
-        buf.shape_until_scroll(&mut fs, false);
+        let (text, buf) = layout(&mut fs, s, w as f32 * level, size);
 
         // Character and word numbers by (line, byte offset), so right-to-left text reveals properly.
         let mut order: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
