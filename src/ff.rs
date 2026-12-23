@@ -76,6 +76,16 @@ pub fn own_children() {
     }
 }
 
+/// Let the installer see that FreeCut is open, so it asks to close it before replacing files.
+pub fn mark_running() {
+    #[cfg(windows)]
+    // SAFETY: the name is a valid, zero-ended wide string. Windows frees the handle at exit.
+    unsafe {
+        let name: Vec<u16> = "FreeCutVideoEditor\0".encode_utf16().collect();
+        windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+    }
+}
+
 /// Show a file in Explorer.
 pub fn reveal(path: &Path) {
     #[cfg(windows)]

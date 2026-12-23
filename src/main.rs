@@ -21,6 +21,7 @@ fn main() {
     if let Some(code) = cli::run(&args) {
         std::process::exit(code);
     }
+    ff::mark_running();
     if let Err(e) = ui::run(args.first().map(Into::into)) {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
