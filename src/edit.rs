@@ -11,30 +11,18 @@ impl Project {
             TrackKind::Video => self.tracks_of(TrackKind::Video).len(),
             TrackKind::Audio => self.tracks.len(),
         };
-        self.tracks.insert(
-            at,
-            Track { id, kind, clips: vec![], muted: false, solo: false, locked: false, gain_db: 0.0 },
-        );
+        self.tracks.insert(at, Track { id, kind, clips: vec![], muted: false, solo: false, locked: false, gain_db: 0.0 });
         at
     }
 
     /// Everything selected plus whatever is linked to it.
     pub fn with_linked(&self, ids: &HashSet<Id>) -> HashSet<Id> {
         let links: HashSet<Id> = self.clips().filter(|c| ids.contains(&c.id)).filter_map(|c| c.link).collect();
-        self.clips()
-            .filter(|c| ids.contains(&c.id) || c.link.is_some_and(|l| links.contains(&l)))
-            .map(|c| c.id)
-            .collect()
+        self.clips().filter(|c| ids.contains(&c.id) || c.link.is_some_and(|l| links.contains(&l))).map(|c| c.id).collect()
     }
 
     fn editable(&self, ids: &HashSet<Id>) -> HashSet<Id> {
-        self.tracks
-            .iter()
-            .filter(|t| !t.locked)
-            .flat_map(|t| &t.clips)
-            .filter(|c| ids.contains(&c.id))
-            .map(|c| c.id)
-            .collect()
+        self.tracks.iter().filter(|t| !t.locked).flat_map(|t| &t.clips).filter(|c| ids.contains(&c.id)).map(|c| c.id).collect()
     }
 
     /// Cut away everything on a track between `a` and `b`.
@@ -99,7 +87,8 @@ impl Project {
         let mut ids = vec![];
         let visual = m.kind != MediaKind::Audio;
         let link = (visual && m.has_audio).then(|| self.new_id());
-        let usable = |p: &Self, k: TrackKind| track.filter(|&t| t < p.tracks.len() && p.tracks[t].kind == k && !p.tracks[t].locked);
+        let usable =
+            |p: &Self, k: TrackKind| track.filter(|&t| t < p.tracks.len() && p.tracks[t].kind == k && !p.tracks[t].locked);
         let mut audio_slot = 0;
         if visual {
             let id = self.new_id();
@@ -690,7 +679,9 @@ mod tests {
 
     #[test]
     fn srt() {
-        let v = parse_srt("\u{feff}1\r\n00:00:01,500 --> 00:00:03,000\r\n<i>Hello</i>\r\nthere\r\n\r\n2\n00:01:00,000 --> 00:01:01,000\nBye\n");
+        let v = parse_srt(
+            "\u{feff}1\r\n00:00:01,500 --> 00:00:03,000\r\n<i>Hello</i>\r\nthere\r\n\r\n2\n00:01:00,000 --> 00:01:01,000\nBye\n",
+        );
         assert_eq!(v, vec![(1.5, 3.0, "Hello\nthere".into()), (60.0, 61.0, "Bye".into())]);
     }
 
