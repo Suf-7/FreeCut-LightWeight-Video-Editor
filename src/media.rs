@@ -30,6 +30,7 @@ pub fn extension(p: &Path) -> String {
 
 /// Read a file's details. The id is left at zero for the caller to set.
 pub fn probe(path: &Path) -> Result<Media, String> {
+    let path = &std::path::absolute(path).unwrap_or(path.into());
     let out = ff::command(ff::ffprobe())
         .args(["-v", "error", "-show_format", "-show_streams", "-of", "json"])
         .arg(path)
@@ -66,6 +67,7 @@ pub fn probe(path: &Path) -> Result<Media, String> {
         has_audio: audio.is_some(),
         has_alpha: false,
         hdr: false,
+        hlg: false,
         interlaced: false,
         assume_709: false,
         codec: audio.and_then(|a| a["codec_name"].as_str()).unwrap_or("").into(),
@@ -90,6 +92,7 @@ pub fn probe(path: &Path) -> Result<Media, String> {
         m.has_alpha = ["yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "pal8", "ya8", "ya16"].iter().any(|a| pf.starts_with(a))
             || s["tags"]["alpha_mode"] == "1";
         m.hdr = is("color_transfer", &["smpte2084", "arib-std-b67"]);
+        m.hlg = is("color_transfer", &["arib-std-b67"]);
         m.interlaced = is("field_order", &["tt", "bb", "tb", "bt"]);
         m.assume_709 = h.min(w) >= 720.0 && !pf.starts_with("rgb") && !pf.starts_with("gbr") && {
             let c = s["color_space"].as_str().unwrap_or("unknown");
@@ -474,7 +477,9 @@ fn proxy(m: &Media) -> Result<PathBuf, String> {
     produce(&dest, |c| {
         let fps = if m.fps > 61.0 { ",fps=60" } else { "" };
         let vf = format!("{}{fps},format=yuv420p", source_filter(m, w, h, "bilinear", true));
-        c.args(["-hwaccel", "auto", "-i"]).arg(&m.path).args(["-map", "0:v:0", "-an", "-sn", "-dn", "-vf", &vf]);
+        prepare(c, m);
+        ff::decode_on_gpu(c);
+        c.arg("-i").arg(&m.path).args(["-map", "0:v:0", "-an", "-sn", "-dn", "-vf", &vf]);
         c.args(["-c:v", "libx264", "-preset", "ultrafast", "-tune", "fastdecode", "-crf", "24", "-g", "15", "-bf", "0"]);
         c.args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-f", "mp4"]);
     })?;
@@ -485,6 +490,67 @@ pub fn even(v: f64) -> u32 {
     ((v / 2.0).round() as u32 * 2).max(2)
 }
 
+/// Run in the folder that holds the HDR colour tables, so filters can name them without a path.
+/// Paths inside FFmpeg filters need escaping that differs by version.
+pub fn prepare(c: &mut std::process::Command, m: &Media) {
+    if !m.hdr {
+        return;
+    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let dir = ff::data_dir().join("colour");
+    ONCE.call_once(|| {
+        let _ = std::fs::create_dir_all(&dir);
+        for (name, hlg) in [("hlg.cube", true), ("pq.cube", false)] {
+            // Another copy of FreeCut may be reading it, so never leave it half written.
+            let part = dir.join(format!("{name}.{}", std::process::id()));
+            if std::fs::write(&part, hdr_table(hlg)).is_ok() && std::fs::rename(&part, dir.join(name)).is_err() {
+                let _ = std::fs::remove_file(&part);
+            }
+        }
+    });
+    c.current_dir(&dir);
+}
+
+/// A colour table from HDR (BT.2020, HLG or PQ) to ordinary BT.709 video.
+fn hdr_table(hlg: bool) -> String {
+    const N: usize = 33;
+    let mut s = format!("LUT_3D_SIZE {N}\n");
+    for i in 0..N * N * N {
+        let c = [i % N, i / N % N, i / N / N].map(|v| v as f32 / (N - 1) as f32);
+        let [r, g, b] = hdr_to_sdr(c, hlg);
+        s += &format!("{r:.5} {g:.5} {b:.5}\n");
+    }
+    s
+}
+
+fn hdr_to_sdr(c: [f32; 3], hlg: bool) -> [f32; 3] {
+    // Light, where 1.0 is the 203 nits that HDR uses for a white page.
+    let light = if hlg {
+        let scene =
+            c.map(|v| if v <= 0.5 { v * v / 3.0 } else { (((v - 0.559_910_7) / 0.178_832_77).exp() + 0.284_668_92) / 12.0 });
+        let y = 0.2627 * scene[0] + 0.678 * scene[1] + 0.0593 * scene[2];
+        scene.map(|v| v * y.powf(0.2) * 1000.0 / 203.0)
+    } else {
+        c.map(|v| {
+            let e = v.powf(1.0 / 78.84375);
+            ((e - 0.8359375).max(0.0) / (18.8515625 - 18.6875 * e)).powf(1.0 / 0.159_301_76) * 10000.0 / 203.0
+        })
+    };
+    let [r, g, b] = light;
+    let v = [1.6605 * r - 0.5876 * g - 0.0728 * b, -0.1246 * r + 1.1329 * g - 0.0083 * b, -0.0182 * r - 0.1006 * g + 1.1187 * b];
+    // Leave shadows and midtones alone and roll off highlights, by the brightest channel so hues hold.
+    const KNEE: f32 = 0.5;
+    let top = v[0].max(v[1]).max(v[2]).max(1e-6);
+    let mapped = if top <= KNEE {
+        top
+    } else {
+        let peak = (1000.0 / 203.0 - KNEE) / (1.0 - KNEE);
+        let x = ((top - KNEE) / (1.0 - KNEE)).min(peak);
+        KNEE + (1.0 - KNEE) * x * (1.0 + x / (peak * peak)) / (1.0 + x)
+    };
+    v.map(|v| (v * mapped / top).clamp(0.0, 1.0).powf(1.0 / 2.4))
+}
+
 /// Deinterlace, resize and bring HDR or untagged colour to ordinary BT.709.
 pub fn source_filter(m: &Media, w: u32, h: u32, flags: &str, to_yuv: bool) -> String {
     let mut f = String::new();
@@ -493,8 +559,12 @@ pub fn source_filter(m: &Media, w: u32, h: u32, flags: &str, to_yuv: bool) -> St
     }
     if m.hdr {
         f += &format!(
-            "scale={w}:{h}:flags={flags},zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:param=0.4:desat=0,zscale=t=bt709:m=bt709:r=limited,format=yuv420p"
+            "scale={w}:{h}:flags={flags}:in_color_matrix=bt2020,format=gbrp10le,lut3d={}",
+            if m.hlg { "hlg.cube" } else { "pq.cube" }
         );
+        if to_yuv {
+            f += ",scale=out_color_matrix=bt709:out_range=limited";
+        }
     } else {
         f += &format!("scale={w}:{h}:flags={flags}+accurate_rnd+full_chroma_int");
         if m.assume_709 {
@@ -522,6 +592,7 @@ fn strip(m: &Media) -> Result<Strip, String> {
             c.args(["-skip_frame", "nokey"]);
         }
         let vf = format!("{filter}{},format=rgba", source_filter(m, w, h, "bilinear", false));
+        prepare(&mut c, m);
         c.arg("-i").arg(&m.path).args(["-map", "0:v:0", "-frames:v", &count.to_string(), "-vf", &vf]);
         let mut child = c
             .args(["-f", "rawvideo", "pipe:1"])

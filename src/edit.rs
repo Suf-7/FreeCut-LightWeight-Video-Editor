@@ -502,6 +502,7 @@ mod tests {
             has_audio: true,
             has_alpha: false,
             hdr: false,
+            hlg: false,
             interlaced: false,
             assume_709: false,
             codec: String::new(),

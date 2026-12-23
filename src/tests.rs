@@ -253,3 +253,37 @@ fn text_and_effects_draw() {
     assert!((460..500).map(lit).sum::<usize>() > 300, "text is missing from the middle");
     assert_eq!((0..200).map(lit).sum::<usize>(), 0, "text spilled out");
 }
+
+/// Phone HDR must come out as normal, neutral video at a sensible brightness.
+#[test]
+fn hdr_becomes_ordinary_colour() {
+    for (name, trc, level) in [("hlg.mp4", "arib-std-b67", 0.75), ("pq.mp4", "smpte2084", 0.58)] {
+        // A page-white grey, 203 nits, written straight as 10-bit luma.
+        let y = (64.0 + 876.0 * level) as u32;
+        let f = make(
+            name,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "color=black:s=320x240:r=30:d=1",
+                "-vf",
+                &format!(
+                    "format=yuv420p10le,geq=lum={y}:cb=512:cr=512,setparams=range=tv:color_primaries=bt2020:color_trc={trc}:colorspace=bt2020nc"
+                ),
+                "-c:v",
+                "libx264",
+                "-crf",
+                "10",
+            ],
+        );
+        let (mut p, id) = project(&f);
+        let m = p.media(id).unwrap().clone();
+        assert!(m.hdr, "{name} not seen as HDR");
+        p.place_media(id, 0, None);
+        let b = renderer().frame(&p, 5.0, 320, 240);
+        let c = &b.px[(120 * 320 + 160) * 4..][..3];
+        assert!(c.iter().all(|&v| (205..245).contains(&v)), "{name}: {c:?}");
+        assert!(c.iter().max().unwrap() - c.iter().min().unwrap() <= 4, "{name} tinted: {c:?}");
+    }
+}

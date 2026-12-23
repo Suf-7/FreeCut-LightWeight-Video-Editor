@@ -4,7 +4,7 @@
 //! thread keeps a couple of frames ready; when nobody reads, the pipe fills and FFmpeg sleeps.
 
 use crate::ff;
-use crate::media::source_filter;
+use crate::media::{self, source_filter};
 use crate::model::*;
 use std::collections::HashMap;
 use std::io::Read;
@@ -165,8 +165,9 @@ impl Decoder {
         let (w, h) = (key.w, key.h);
         let mut c = ff::command(ff::ffmpeg());
         c.args(["-v", "error", "-nostdin"]);
-        if self.hwaccel {
-            c.args(["-hwaccel", "auto"]);
+        // Copying pictures back from the graphics card costs more than it saves on light files.
+        if self.hwaccel && media::wants_proxy(m) {
+            ff::decode_on_gpu(&mut c);
         }
         if m.has_alpha && matches!(m.codec.as_str(), "vp8" | "vp9") {
             c.args(["-c:v", if m.codec == "vp8" { "libvpx" } else { "libvpx-vp9" }]);
@@ -191,6 +192,7 @@ impl Decoder {
         vf += &source_filter(src, w, h, self.flags, false);
         vf += ",format=rgba";
         c.arg("-i").arg(&key.path).args(["-map", "0:v:0", "-an", "-sn", "-dn", "-vf", &vf, "-f", "rawvideo", "pipe:1"]);
+        media::prepare(&mut c, src);
         let mut child = c.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
         let mut out = child.stdout.take()?;
         let (tx, rx) = sync_channel(2);

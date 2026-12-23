@@ -76,6 +76,9 @@ pub struct Media {
     pub has_alpha: bool,
     #[serde(default)]
     pub hdr: bool,
+    /// HDR in the HLG form phones record, rather than PQ.
+    #[serde(default)]
+    pub hlg: bool,
     #[serde(default)]
     pub interlaced: bool,
     /// Colour matrix is missing from the file and should be read as BT.709.

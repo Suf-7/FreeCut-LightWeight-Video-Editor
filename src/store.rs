@@ -15,6 +15,7 @@ pub fn save(p: &Project, path: &Path) -> Result<(), String> {
 }
 
 pub fn load(path: &Path) -> Result<Project, String> {
+    let path = &std::path::absolute(path).unwrap_or(path.into());
     let s = std::fs::read_to_string(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
     let mut p: Project = serde_json::from_str(&s).map_err(|e| format!("{} is not a FreeCut project: {e}", path.display()))?;
     // A project folder moved to another place or computer still finds files beside it.

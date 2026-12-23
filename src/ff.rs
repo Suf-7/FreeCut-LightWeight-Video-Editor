@@ -188,6 +188,34 @@ pub fn hardware_encoders() -> &'static [&'static str] {
     })
 }
 
+/// Ask for decoding on the graphics card, if this computer can. FFmpeg goes back to the processor
+/// by itself for files the card does not support.
+pub fn decode_on_gpu(c: &mut Command) {
+    static WORKS: OnceLock<bool> = OnceLock::new();
+    let works = *WORKS.get_or_init(|| {
+        let mut t = command(ffmpeg());
+        t.args([
+            "-v",
+            "error",
+            "-init_hw_device",
+            "d3d11va",
+            "-f",
+            "lavfi",
+            "-i",
+            "nullsrc=s=64x64",
+            "-frames:v",
+            "1",
+            "-f",
+            "null",
+            "-",
+        ]);
+        t.output().is_ok_and(|o| o.status.success())
+    });
+    if works {
+        c.args(["-hwaccel", "d3d11va"]);
+    }
+}
+
 /// Last useful line of FFmpeg's error output.
 pub fn last_error(stderr: &[u8]) -> String {
     let s = String::from_utf8_lossy(stderr);
