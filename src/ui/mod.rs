@@ -1097,7 +1097,14 @@ impl App {
                     ui.add_space(8.0);
                     let text = if self.importing > 0 { "Reading files".to_string() } else { what };
                     ui.add(egui::Label::new(egui::RichText::new(text).color(WEAK).small()).truncate());
-                    ui.add(egui::Spinner::new().size(13.0).color(ACCENT));
+                    // Not egui's spinner: that redraws the window at full speed, which would slow the work down.
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(18.0, 6.0), egui::Sense::hover());
+                    let on = (ui.input(|i| i.time) * 3.0) as usize % 3;
+                    for i in 0..3 {
+                        let c = if i == on { ACCENT } else { WEAK };
+                        ui.painter().circle_filled(r.left_center() + egui::vec2(3.0 + 6.0 * i as f32, 0.0), 2.0, c);
+                    }
+                    ui.ctx().request_repaint_after(Duration::from_millis(333));
                 }
                 ui.with_layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
                     let name = self
