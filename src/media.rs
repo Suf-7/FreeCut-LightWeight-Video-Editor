@@ -225,6 +225,7 @@ struct Store {
     strips: HashMap<Id, Arc<Strip>>,
     proxies: HashMap<Id, PathBuf>,
     asked: std::collections::HashSet<(Id, String)>,
+    exists: HashMap<PathBuf, (bool, std::time::Instant)>,
 }
 
 enum Job {
@@ -285,6 +286,18 @@ impl Library {
     }
     pub fn proxy(&self, m: Id) -> Option<PathBuf> {
         self.0.store.lock().unwrap().proxies.get(&m).cloned()
+    }
+    /// Whether a file is still there. Checked every few seconds rather than on every redraw.
+    pub fn exists(&self, m: &Media) -> bool {
+        let mut s = self.0.store.lock().unwrap();
+        match s.exists.get(&m.path) {
+            Some((ok, t)) if t.elapsed().as_secs() < 3 => *ok,
+            _ => {
+                let ok = m.path.is_file();
+                s.exists.insert(m.path.clone(), (ok, std::time::Instant::now()));
+                ok
+            }
+        }
     }
     pub fn take_errors(&self) -> Vec<String> {
         std::mem::take(&mut self.0.errors.lock().unwrap())
@@ -525,7 +538,10 @@ fn strip(m: &Media) -> Result<Strip, String> {
         Ok(buf)
     };
     let size = (w * h * 4) as usize;
-    let mut rgba = read(!image)?;
+    // Key frames alone are quick but can be many seconds apart, so read everything when it is cheap.
+    let work = m.width as f64 * m.height as f64 * m.fps * m.duration;
+    let cheap = work < 1920.0 * 1080.0 * 30.0 * 240.0;
+    let mut rgba = read(!image && !cheap)?;
     if rgba.len() < size {
         rgba = read(false)?;
     }

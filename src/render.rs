@@ -588,6 +588,14 @@ fn process(b: &mut Buf, g: &Grade, lut: Option<&Lut>, fx: &Effects, full: f32) {
     });
 }
 
+/// One colour through a grade, for the swatches in the looks panel.
+pub fn grade_color(g: &Grade, rgb: [u8; 3]) -> [u8; 3] {
+    let mut b = Buf::raw(1, 1);
+    b.px.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+    process(&mut b, g, None, &Effects::default(), 1.0);
+    [b.px[0], b.px[1], b.px[2]]
+}
+
 fn curves(g: &Grade) -> [[u8; 256]; 3] {
     let gain = 2f32.powf(g.exposure);
     let (ct, hi, sh) = (g.contrast / 100.0, g.highlights / 100.0, g.shadows / 100.0);
