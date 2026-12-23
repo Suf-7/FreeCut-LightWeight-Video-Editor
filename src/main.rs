@@ -13,6 +13,7 @@ mod model;
 mod render;
 mod store;
 mod text;
+mod ui;
 
 fn main() {
     ff::own_children();
@@ -20,6 +21,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = cli::run(&args) {
         std::process::exit(code);
+    }
+    if let Err(e) = ui::run(args.first().map(Into::into)) {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("FreeCut could not start")
+            .set_description(format!("{e}\n\nUpdating your graphics driver usually fixes this."))
+            .show();
     }
 }
 
