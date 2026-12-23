@@ -15,6 +15,7 @@ const HELP: &str = "FreeCut
       --size 1080x1920   --fps 30   --quality low|medium|high|best   --kbps 8000
       --format h264|h265|av1|prores|webm|gif|mp3|wav   --software
   FreeCut --still project.fcut 90 out.png   save frame 90 as a picture
+  FreeCut --get-ffmpeg                      download FFmpeg if it is missing
   FreeCut --probe file...                   show what FreeCut reads from media files";
 
 /// Returns an exit code when the arguments asked for a command line job.
@@ -123,6 +124,13 @@ fn job(args: &[String]) -> Result<(), String> {
                     Err(e) => println!("{f}: {e}"),
                 }
             }
+            Ok(())
+        }
+        "--get-ffmpeg" => {
+            if !crate::ff::available() {
+                crate::ff::download()?;
+            }
+            println!("FFmpeg is ready");
             Ok(())
         }
         "--help" => {
