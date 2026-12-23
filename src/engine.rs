@@ -130,6 +130,7 @@ fn run(s: Arc<Shared>, lib: Library, notify: impl Fn()) {
         };
         r.proxies = req.proxies;
         r.dec.hwaccel = req.hwaccel;
+        r.dec.any_size = !req.playing;
         r.out_fps = req.project.fps.f64() / req.stride as f64;
         let t = Instant::now();
         let buf = r.frame(&req.project, pos as f64, req.w, req.h);

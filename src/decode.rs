@@ -94,6 +94,8 @@ pub struct Decoder {
     max_streams: usize,
     pub flags: &'static str,
     pub hwaccel: bool,
+    /// Accept a picture already decoded at up to three times or half the size, so resizing a clip is instant.
+    pub any_size: bool,
 }
 
 fn stamp(t: f64) -> i64 {
@@ -112,6 +114,7 @@ impl Decoder {
             max_streams,
             flags,
             hwaccel: false,
+            any_size: false,
         }
     }
 
@@ -223,6 +226,15 @@ impl Decoder {
         if let Some(e) = self.cache.get_mut(&ck) {
             e.1 = self.tick;
             return Some(e.0.clone());
+        }
+        if self.any_size
+            && let Some(b) = self
+                .cache
+                .iter()
+                .find(|(k, _)| k.0 == m.id && k.3 == ck.3 && k.1 * 2 >= w && k.1 <= w * 3 && k.2 * 2 >= h && k.2 <= h * 3)
+                .map(|(_, v)| v.0.clone())
+        {
+            return Some(b);
         }
         if let Some((from, b)) = self.tails.get(&(m.id, w, h))
             && t >= *from

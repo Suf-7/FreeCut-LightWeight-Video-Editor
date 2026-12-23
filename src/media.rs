@@ -608,7 +608,7 @@ fn strip(m: &Media) -> Result<Strip, String> {
     let size = (w * h * 4) as usize;
     // Key frames alone are quick but can be many seconds apart, so read everything when it is cheap.
     let work = m.width as f64 * m.height as f64 * m.fps * m.duration;
-    let cheap = work < 1920.0 * 1080.0 * 30.0 * 240.0;
+    let cheap = work < 1920.0 * 1080.0 * 30.0 * 240.0 && !wants_proxy(m);
     let mut rgba = read(!image && !cheap)?;
     if rgba.len() < size {
         rgba = read(false)?;
