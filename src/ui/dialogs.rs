@@ -72,7 +72,7 @@ impl App {
             Dialog::Shortcuts => self.shortcut_list(ctx),
             Dialog::Unsaved(then) => {
                 let then = then.clone();
-                Modal::new(EId::new("unsaved")).show(ctx, |ui| {
+                Modal::new(EId::unique("unsaved")).show(ctx, |ui| {
                     ui.set_width(340.0);
                     ui.heading("Save your changes?");
                     ui.label("This project has changes that are not saved yet.");
@@ -94,7 +94,7 @@ impl App {
     }
 
     fn need_ffmpeg(&mut self, ctx: &egui::Context) {
-        Modal::new(EId::new("ffmpeg")).show(ctx, |ui| {
+        Modal::new(EId::unique("ffmpeg")).show(ctx, |ui| {
             ui.set_width(400.0);
             ui.heading("One more thing");
             ui.label("FreeCut uses FFmpeg, a free tool, to read and write video. It is downloaded once, about 100 MB.");
@@ -119,7 +119,7 @@ impl App {
     }
 
     fn welcome(&mut self, ctx: &egui::Context) {
-        let r = Modal::new(EId::new("welcome")).show(ctx, |ui| {
+        let r = Modal::new(EId::unique("welcome")).show(ctx, |ui| {
             ui.set_width(460.0);
             ui.heading("What are you making?");
             ui.add_space(4.0);
@@ -188,7 +188,7 @@ impl App {
         let Some(mut form) = self.export.take() else { return };
         let mut open = true;
         let mut keep = true;
-        let r = Modal::new(EId::new("export")).show(ctx, |ui| {
+        let r = Modal::new(EId::unique("export")).show(ctx, |ui| {
             ui.set_width(440.0);
             ui.heading("Export");
             ui.add_space(4.0);
@@ -446,7 +446,7 @@ impl App {
     }
 
     fn settings(&mut self, ctx: &egui::Context) {
-        let r = Modal::new(EId::new("settings")).show(ctx, |ui| {
+        let r = Modal::new(EId::unique("settings")).show(ctx, |ui| {
             ui.set_width(400.0);
             ui.heading("Settings");
             ui.checkbox(&mut self.cfg.proxies, "Edit large videos with small stand-ins (proxies)")
@@ -509,7 +509,7 @@ impl App {
             ("Ctrl while dragging", "Ignore snapping"),
             ("Ctrl+wheel", "Zoom at the mouse"),
         ];
-        let r = Modal::new(EId::new("keys")).show(ctx, |ui| {
+        let r = Modal::new(EId::unique("keys")).show(ctx, |ui| {
             ui.set_width(560.0);
             ui.heading("Keyboard shortcuts");
             egui::Grid::new("keys").num_columns(4).spacing([14.0, 5.0]).show(ui, |ui| {

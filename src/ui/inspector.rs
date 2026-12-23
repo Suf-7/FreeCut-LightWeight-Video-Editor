@@ -82,6 +82,7 @@ fn value_slider(ui: &mut egui::Ui, v: &mut f32, range: RangeInclusive<f32>, suff
     ui.add_sized([BOX, 22.0], egui::DragValue::new(v).suffix(suffix).max_decimals(decimals).speed(speed));
 }
 
+#[allow(clippy::too_many_arguments)]
 /// A slider with keyframe controls. `k` converts the stored value to the one shown.
 fn animated(
     ui: &mut egui::Ui,

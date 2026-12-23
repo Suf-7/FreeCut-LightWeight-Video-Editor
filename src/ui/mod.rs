@@ -950,7 +950,14 @@ impl App {
     }
 
     fn shortcuts(&mut self) {
-        if self.dialog != Dialog::None || self.ctx.egui_wants_keyboard_input() {
+        if self.dialog != Dialog::None {
+            return;
+        }
+        if self.ctx.egui_wants_keyboard_input() {
+            // Typing: leave every key to the text box, except saving.
+            if self.ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, K::S)) {
+                self.save(false);
+            }
             return;
         }
         let events = self.ctx.input(|i| i.events.clone());
@@ -1256,7 +1263,7 @@ impl App {
         if self.toasts.is_empty() {
             return;
         }
-        egui::Area::new(egui::Id::new("toasts"))
+        egui::Area::new(egui::Id::unique("toasts"))
             .order(egui::Order::Tooltip)
             .interactable(false)
             .anchor(egui::Align2::CENTER_TOP, [0.0, 52.0])
@@ -1324,6 +1331,11 @@ impl eframe::App for App {
         self.dialogs(&ctx);
         self.draw_toasts(&ctx);
         self.commit();
+        #[cfg(feature = "automation")]
+        if let Some(p) = self.robot.dump.take() {
+            store::save(&self.project, &p).unwrap();
+            println!("playhead {} selected {} undo {}", self.playhead, self.sel.len(), self.undo.len());
+        }
         self.sync();
         self.autosave();
         let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |n| n.to_string_lossy().into_owned());

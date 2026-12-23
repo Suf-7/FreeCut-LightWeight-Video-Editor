@@ -7,7 +7,7 @@ use crate::model::*;
 use crate::text::{self, TextEngine};
 use rayon::prelude::*;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub struct Renderer {
@@ -125,8 +125,8 @@ impl Renderer {
         (((bw * k).round() as u32).clamp(2, 8192), ((bh * k).round() as u32).clamp(2, 8192))
     }
 
-    fn lut(&mut self, path: &PathBuf) -> Option<Arc<Lut>> {
-        self.luts.entry(path.clone()).or_insert_with(|| Lut::load(path).ok().map(Arc::new)).clone()
+    fn lut(&mut self, path: &Path) -> Option<Arc<Lut>> {
+        self.luts.entry(path.to_path_buf()).or_insert_with(|| Lut::load(path).ok().map(Arc::new)).clone()
     }
 
     fn layer(&mut self, p: &Project, c: &Clip, local: f64, canvas: &mut Buf) {

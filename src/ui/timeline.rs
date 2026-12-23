@@ -626,7 +626,7 @@ impl App {
             }
             Drag::Start { ids, grab, origin, from } | Drag::End { ids, grab, origin, from } => {
                 let head = matches!(drag, Drag::Start { .. });
-                let Some(c) = origin.clip(*grab) else { return None };
+                let c = origin.clip(*grab)?;
                 let mut by = ((p.x - from.x) / zoom).round() as i64;
                 let edge = if head { c.start } else { c.end() } + by;
                 if snapping && let Some((s, l)) = snap(self, origin, ids, &[edge]) {

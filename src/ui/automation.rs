@@ -4,6 +4,7 @@
 //!   wait 500            move 100 200      down / up / rdown / rup      click 100 200
 //!   drag x0 y0 x1 y1    key ctrl+s        type some text               wheel 0 -40 [ctrl]
 //!   drop C:\a.mp4       shot out.png      log words                    quit
+//!   dump state.fcut
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use std::collections::VecDeque;
@@ -15,6 +16,8 @@ pub struct Robot {
     steps: VecDeque<String>,
     until: Instant,
     at: Pos2,
+    /// Where to save the project as it stands, for checking results.
+    pub dump: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -32,7 +35,7 @@ impl Robot {
     pub fn new() -> Self {
         let s = std::env::var("FREECUT_SCRIPT").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         let steps = s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
-        Self { steps, until: Instant::now(), at: Pos2::ZERO }
+        Self { steps, until: Instant::now(), at: Pos2::ZERO, dump: None }
     }
 
     pub fn busy(&self) -> bool {
@@ -122,6 +125,7 @@ impl Robot {
                 });
                 self.until = Instant::now() + Duration::from_millis(400);
             }
+            "dump" => self.dump = Some(rest.into()),
             "log" => println!("{rest}"),
             "quit" => std::process::exit(0),
             c => panic!("unknown step {c}"),

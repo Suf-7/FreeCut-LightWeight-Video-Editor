@@ -174,7 +174,7 @@ impl App {
         if r.dragged()
             && let Some(p) = ui.ctx().pointer_latest_pos()
         {
-            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("ghost")));
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("ghost")));
             let g = painter.layout_no_wrap(text.to_string(), FontId::proportional(12.0), Color32::WHITE);
             let b = Rect::from_min_size(p + vec2(12.0, 10.0), g.size() + vec2(14.0, 8.0));
             painter.rect_filled(b, 4.0, HOVER);

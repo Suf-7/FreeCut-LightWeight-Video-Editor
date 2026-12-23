@@ -5,7 +5,6 @@ pub const BG: Color32 = Color32::from_rgb(18, 19, 22);
 pub const PANEL: Color32 = Color32::from_rgb(27, 29, 33);
 pub const RAISED: Color32 = Color32::from_rgb(41, 44, 50);
 pub const HOVER: Color32 = Color32::from_rgb(54, 58, 66);
-pub const LINE: Color32 = Color32::from_rgb(12, 13, 15);
 pub const TEXT: Color32 = Color32::from_rgb(222, 224, 229);
 pub const WEAK: Color32 = Color32::from_rgb(142, 148, 160);
 pub const ACCENT: Color32 = Color32::from_rgb(242, 163, 58);

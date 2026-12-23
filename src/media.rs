@@ -169,9 +169,6 @@ impl Pcm {
         // SAFETY: cache files are written once, renamed into place, and never changed after.
         Ok(Self { map: Some(unsafe { Mmap::map(&f)? }) })
     }
-    pub fn len(&self) -> usize {
-        self.map.as_ref().map_or(0, |m| m.len() / 4)
-    }
     #[inline]
     pub fn get(&self, i: i64) -> [f32; 2] {
         let Some(m) = &self.map else { return [0.0; 2] };

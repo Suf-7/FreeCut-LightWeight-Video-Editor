@@ -162,6 +162,7 @@ impl Anim {
     }
 }
 
+#[allow(clippy::enum_variant_names)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Fit {
     #[default]

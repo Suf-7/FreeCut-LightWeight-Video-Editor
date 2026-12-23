@@ -367,11 +367,7 @@ impl Project {
             c.id = self.new_id();
             c.start += at;
             if let Some(l) = c.link {
-                if !relink.contains_key(&l) {
-                    let n = self.new_id();
-                    relink.insert(l, n);
-                }
-                c.link = Some(relink[&l]);
+                c.link = Some(*relink.entry(l).or_insert_with(|| self.new_id()));
             }
             let t = (*t).min(self.tracks.len() - 1);
             if self.tracks[t].locked {
