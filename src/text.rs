@@ -13,13 +13,47 @@ fn fonts() -> &'static Mutex<FontSystem> {
     F.get_or_init(|| Mutex::new(FontSystem::new()))
 }
 
-/// Font family names on this computer. Slow the first time, so call it from a thread.
+/// Weights other than regular and bold are listed as fonts of their own, like "Arial Black".
+const WEIGHTS: [(&str, u16); 7] =
+    [("Thin", 100), ("Extralight", 200), ("Light", 300), ("Medium", 500), ("Semibold", 600), ("Extrabold", 800), ("Black", 900)];
+
+/// Font names on this computer. Slow the first time, so call it from a thread.
 pub fn families() -> Vec<String> {
     let f = fonts().lock().unwrap();
-    let mut v: Vec<String> = f.db().faces().filter_map(|f| f.families.first().map(|n| n.0.clone())).collect();
+    let mut v: Vec<String> = f
+        .db()
+        .faces()
+        .filter_map(|f| {
+            let family = &f.families.first()?.0;
+            Some(match WEIGHTS.iter().find(|w| w.1 == f.weight.0) {
+                Some((name, _)) if !family.ends_with(name) => format!("{family} {name}"),
+                _ => family.clone(),
+            })
+        })
+        .collect();
     v.sort_by_key(|s| s.to_lowercase());
     v.dedup();
     v
+}
+
+/// Turn a listed name back into a family and a weight that family really has.
+fn resolve(fs: &FontSystem, name: &str, bold: bool) -> (String, u16) {
+    let want = if bold { 700 } else { 400 };
+    let closest = |family: &str, want: u16| {
+        let ours = |f: &&cosmic_text::fontdb::FaceInfo| f.families.iter().any(|n| n.0 == family);
+        fs.db().faces().filter(ours).map(|f| f.weight.0).min_by_key(|w| w.abs_diff(want))
+    };
+    if let Some(w) = closest(name, want) {
+        return (name.into(), w);
+    }
+    for (suffix, weight) in WEIGHTS {
+        if let Some(family) = name.strip_suffix(suffix).map(str::trim_end)
+            && let Some(w) = closest(family, weight)
+        {
+            return (family.into(), w);
+        }
+    }
+    (name.into(), want)
 }
 
 #[derive(PartialEq, Eq, Hash, Clone)]
@@ -48,16 +82,10 @@ fn layout(fs: &mut FontSystem, s: &TextStyle, width: f32, size: f32) -> (String,
     let mut buf = Buffer::new(fs, Metrics::new(size, size * s.line_height.max(0.5)));
     buf.set_wrap(Wrap::WordOrGlyph);
     buf.set_size(Some((width * s.max_width).max(size)), None);
-    // Ask for a weight the family really has. "Arial Black", for one, only comes in 900, and a
-    // request for 400 would fall back to a different font.
-    let want = if s.bold { 700 } else { 400 };
-    let has = |f: &&cosmic_text::fontdb::FaceInfo| f.families.iter().any(|n| n.0 == s.font);
-    let weight = fs.db().faces().filter(has).map(|f| f.weight.0).min_by_key(|w| w.abs_diff(want)).unwrap_or(want);
-    let mut attrs = Attrs::new().family(Family::Name(&s.font)).weight(Weight(weight)).style(if s.italic {
-        Style::Italic
-    } else {
-        Style::Normal
-    });
+    // Asking for a weight the family lacks would fall back to a different font.
+    let (family, weight) = resolve(fs, &s.font, s.bold);
+    let slant = if s.italic { Style::Italic } else { Style::Normal };
+    let mut attrs = Attrs::new().family(Family::Name(&family)).weight(Weight(weight)).style(slant);
     if s.letter_spacing != 0.0 {
         attrs = attrs.letter_spacing(s.letter_spacing / 100.0);
     }
