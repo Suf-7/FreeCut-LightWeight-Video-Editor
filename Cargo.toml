@@ -1,0 +1,40 @@
+[package]
+name = "freecut"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+description = "A fast, lightweight video editor for Windows, built for reels, shorts and quick YouTube edits"
+license = "MIT"
+repository = "https://github.com/Suf-7/FreeCut-LightWeight-Video-Editor"
+readme = "README.md"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+egui-phosphor = "0.15"
+cpal = "0.18"
+rfd = { version = "0.18", default-features = false }
+cosmic-text = "0.19"
+tiny-skia = "0.12"
+rayon = "1.12"
+memmap2 = "0.9"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+
+[features]
+# Lets a JSON script drive the UI and take screenshots (used for end-to-end checks).
+automation = []
+
+[profile.dev]
+opt-level = 1
+debug = 0
+incremental = false
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
