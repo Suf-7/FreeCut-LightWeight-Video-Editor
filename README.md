@@ -4,12 +4,16 @@
 
 ![FreeCut editing a vertical video](docs/editor.png)
 
-FreeCut has the everyday tools of Premiere Pro and DaVinci Resolve in a program of about 10 MB. There is no account, no watermark and no installer.
+FreeCut has the everyday tools of Premiere Pro and DaVinci Resolve in a program of about 10 MB. There is no account and no watermark.
 
 ## Get it
 
-1. Download `FreeCut-windows-x64.zip` from [Releases](../../releases) and unzip it.
-2. Run `FreeCut.exe`. The first time, it offers to download [FFmpeg](https://ffmpeg.org), which it uses to read and write video.
+1. Download `FreeCut-Setup.exe` from [Releases](../../releases) and run it. It does not need administrator rights.
+2. Open FreeCut from the Start menu. The first time, it offers to download [FFmpeg](https://ffmpeg.org), which it uses to read and write video.
+
+Prefer not to install? `FreeCut-windows-x64.zip` holds the same program, ready to run.
+
+To remove FreeCut, use **Settings > Apps** in Windows. That also deletes its cache and downloaded FFmpeg. Your videos, projects, settings and freeze-frame pictures stay.
 
 Windows may warn that the program is unsigned. Choose **More info**, then **Run anyway**.
 
